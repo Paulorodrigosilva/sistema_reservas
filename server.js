@@ -293,16 +293,34 @@ app.put('/api/recursos/:id', requireAuth, requireMaster, async (req, res) => {
 });
 
 app.delete('/api/recursos/:id', requireAuth, requireMaster, async (req, res) => {
+  const recursoId = Number(req.params.id);
+  if (!Number.isInteger(recursoId) || recursoId < 1) {
+    return res.status(400).json({ mensagem: 'Recurso invalido.' });
+  }
+  const forcar =
+    req.query.forcar === 'true' ||
+    req.query.forcar === '1' ||
+    req.body?.forcar === true ||
+    req.body?.forcar === '1';
+
   try {
-    const reservations = await get('SELECT id FROM reservas WHERE recurso_id = ? LIMIT 1', [req.params.id]);
-    if (reservations) {
+    const reservations = await get('SELECT id FROM reservas WHERE recurso_id = ? LIMIT 1', [recursoId]);
+    if (reservations && !forcar) {
       return res.status(409).json({
-        mensagem: 'Este recurso tem reservas; cancele ou exclua as reservas antes de excluir o recurso.'
+        possui_reservas: true,
+        mensagem: 'Este recurso tem reservas vinculadas. Confirme para excluir o recurso e apagar as reservas dele.'
       });
     }
-    const result = await run('DELETE FROM recursos WHERE id = ?', [req.params.id]);
+    if (forcar) {
+      await run('DELETE FROM reservas WHERE recurso_id = ?', [recursoId]);
+    }
+    const result = await run('DELETE FROM recursos WHERE id = ?', [recursoId]);
     if (!result.changes) return res.status(404).json({ mensagem: 'Recurso nao encontrado.' });
-    res.json({ mensagem: 'Recurso excluido.' });
+    res.json({
+      mensagem: forcar
+        ? 'Recurso e reservas vinculadas excluidos com sucesso.'
+        : 'Recurso excluido.'
+    });
   } catch (error) { handleError(res, error); }
 });
 
