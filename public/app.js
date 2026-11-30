@@ -233,6 +233,7 @@ function renderReservations() {
   document.querySelector('#stat-next').textContent = upcoming[0] ? formatDate(upcoming[0].inicio) : '—';
   document.querySelector('#stat-next-detail').textContent = upcoming[0]
     ? `${formatTime(upcoming[0].inicio)} · ${upcoming[0].recurso}` : 'Nenhuma reserva futura';
+
   reservationsList.innerHTML = filtered.map((reservation) => {
     const start = new Date(reservation.inicio);
     const month = new Intl.DateTimeFormat('pt-BR', { month: 'short' }).format(start).replace('.', '');
@@ -246,17 +247,29 @@ function renderReservations() {
       reservation.km_final !== null && reservation.km_final !== undefined && `KM retorno: ${reservation.km_final}`,
       reservation.combustivel_final !== null && reservation.combustivel_final !== undefined && `Combustível retorno: ${reservation.combustivel_final}%`
     ].filter(Boolean).map(escapeHtml).join('<span aria-hidden="true">·</span>');
-    const owner = reservationEditAllowed() ? `<span class="reservation-owner">Solicitante: ${escapeHtml(reservation.usuario)}</span>` : '';
+
+    const owner = reservationEditAllowed()
+      ? `<span class="reservation-owner">Solicitante: ${escapeHtml(reservation.usuario)}</span>`
+      : '';
     const editAction = reservationEditAllowed()
-      ? `<button class="reservation-action" type="button" data-edit-reservation="${reservation.id}" title="Editar reserva">Editar</button>` : '';
+      ? `<button class="reservation-action" type="button" data-edit-reservation="${reservation.id}" title="Editar reserva">Editar</button>`
+      : '';
     const canCancel = currentUser.tipo === 'master' || reservation.usuario_id === currentUser.id;
     const cancelAction = canCancel
-      ? `<button class="cancel-button" type="button" data-cancel-reservation="${reservation.id}" aria-label="Cancelar reserva de ${escapeHtml(reservation.recurso)}" title="Cancelar reserva">×</button>` : '';
+      ? `<button class="cancel-button" type="button" data-cancel-reservation="${reservation.id}" aria-label="Cancelar reserva e liberar horário de ${escapeHtml(reservation.recurso)}" title="Cancelar reserva e liberar horário">×</button>`
+      : '';
+
     return `<article class="reservation-item">
       <div class="date-tile"><strong>${String(start.getDate()).padStart(2, '0')}</strong><span>${escapeHtml(month)}</span></div>
-      <div class="reservation-main"><div class="reservation-title-row"><strong class="reservation-title">${escapeHtml(reservation.recurso)}</strong><span class="type-tag ${escapeHtml(reservation.tipo_recurso)}">${label}</span></div>
+      <div class="reservation-main">
+        <div class="reservation-title-row">
+          <strong class="reservation-title">${escapeHtml(reservation.recurso)}</strong>
+          <span class="type-tag ${escapeHtml(reservation.tipo_recurso)}">${label}</span>
+        </div>
         <p class="reservation-time">${formatDate(reservation.inicio, { day: '2-digit', month: 'short', year: 'numeric' })} · ${formatTime(reservation.inicio)}–${formatTime(reservation.fim)}</p>
-        ${details ? `<div class="reservation-details">${details}</div>` : ''}${owner}</div>
+        ${details ? `<div class="reservation-details">${details}</div>` : ''}
+        ${owner}
+      </div>
       <div class="reservation-actions">${editAction}${cancelAction}</div>
     </article>`;
   }).join('');
@@ -268,7 +281,10 @@ function renderResourceList() {
   if (!list || currentUser?.tipo !== 'master') return;
   list.innerHTML = resources.map((resource) => `<div class="management-row">
     <span class="row-symbol">${resource.tipo === 'sala' ? '⌂' : '↗'}</span>
-    <div class="row-copy"><strong>${escapeHtml(resource.nome)}</strong><span>${escapeHtml(resource.tipo)}${resource.numero ? ` · ${escapeHtml(resource.numero)}` : ''}</span></div>
+    <div class="row-copy">
+      <strong>${escapeHtml(resource.nome)}</strong>
+      <span>${escapeHtml(resource.tipo)}${resource.numero ? ` · ${escapeHtml(resource.numero)}` : ''}</span>
+    </div>
     <div class="management-actions">
       <button class="row-edit" type="button" data-edit-resource="${resource.id}" title="Editar recurso">Editar</button>
       <button class="row-delete" type="button" data-delete-resource="${resource.id}" aria-label="Excluir ${escapeHtml(resource.nome)}" title="Excluir recurso">×</button>
@@ -282,7 +298,10 @@ function renderUsers() {
   document.querySelector('#admin-count').textContent = users.length;
   list.innerHTML = users.map((user) => `<div class="management-row">
     <span class="row-symbol">◎</span>
-    <div class="row-copy"><strong>${escapeHtml(user.nome)}</strong><span>${escapeHtml(user.email)} · ${user.tipo === 'master' ? 'Master' : Number(user.pode_editar) === 1 ? 'Pode editar reservas' : 'Somente reservas'}</span></div>
+    <div class="row-copy">
+      <strong>${escapeHtml(user.nome)}</strong>
+      <span>${escapeHtml(user.email)} · ${user.tipo === 'master' ? 'Master' : Number(user.pode_editar) === 1 ? 'Pode editar reservas' : 'Somente reservas'}</span>
+    </div>
     <div class="management-actions">
       ${user.tipo === 'master' ? '' : `<button class="permission-button" type="button" data-toggle-user-permission="${user.id}" data-enabled="${Number(user.pode_editar) === 1 ? '1' : '0'}">${Number(user.pode_editar) === 1 ? 'Retirar' : 'Permitir'}</button>`}
       <button class="row-edit" type="button" data-edit-user="${user.id}" title="Editar usuário">Editar</button>
@@ -294,19 +313,19 @@ function renderUsers() {
 async function loadDashboard() {
   const dataInicio = dateStartFilter ? dateStartFilter.value : '';
   const dataFim = dateEndFilter ? dateEndFilter.value : '';
-  
+
   let reservationsUrl = '/api/reservas';
   const queryParams = [];
   if (dataInicio) queryParams.push(`data_inicio=${encodeURIComponent(dataInicio)}`);
   if (dataFim) queryParams.push(`data_fim=${encodeURIComponent(dataFim)}`);
-  
+
   if (queryParams.length > 0) {
     reservationsUrl += `?${queryParams.join('&')}`;
   }
 
   const tasks = [api('/api/recursos'), api(reservationsUrl)];
   if (currentUser.tipo === 'master') tasks.push(api('/api/usuarios'));
-  
+
   const results = await Promise.all(tasks);
   resources = results[0];
   reservations = results[1];
@@ -392,36 +411,41 @@ reservationForm.addEventListener('submit', async (event) => {
   }
 });
 
-// SUBMIT DE RECURSO (CRIAÇÃO OU EDIÇÃO)
 resourceForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const message = document.querySelector('#resource-message');
+  const wasEditing = Boolean(editingResourceId);
   try {
-    const method = editingResourceId ? 'PUT' : 'POST';
-    const endpoint = editingResourceId ? `/api/recursos/${editingResourceId}` : '/api/recursos';
+    const method = wasEditing ? 'PUT' : 'POST';
+    const endpoint = wasEditing ? `/api/recursos/${editingResourceId}` : '/api/recursos';
     await api(endpoint, { method, body: Object.fromEntries(new FormData(resourceForm)) });
     resourceForm.reset();
     editingResourceId = null;
     resourceForm.querySelector('button[type="submit"]').innerHTML = 'Adicionar recurso <span aria-hidden="true">＋</span>';
     await loadDashboard();
-    setMessage(message, editingResourceId ? 'Recurso atualizado.' : 'Recurso adicionado.', true);
-  } catch (error) { setMessage(message, error.message); }
+    setMessage(message, wasEditing ? 'Recurso atualizado.' : 'Recurso adicionado.', true);
+  } catch (error) {
+    setMessage(message, error.message);
+  }
 });
 
-// SUBMIT DE USUÁRIO (CRIAÇÃO OU EDIÇÃO)
 userForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const message = document.querySelector('#user-message');
+  const wasEditing = Boolean(editingUserId);
   try {
-    const method = editingUserId ? 'PUT' : 'POST';
-    const endpoint = editingUserId ? `/api/usuarios/${editingUserId}` : '/api/usuarios';
+    const method = wasEditing ? 'PUT' : 'POST';
+    const endpoint = wasEditing ? `/api/usuarios/${editingUserId}` : '/api/usuarios';
     await api(endpoint, { method, body: Object.fromEntries(new FormData(userForm)) });
     userForm.reset();
     editingUserId = null;
+    userForm.elements.senha.placeholder = 'Mínimo de 6 caracteres';
     userForm.querySelector('button[type="submit"]').innerHTML = 'Adicionar usuário <span aria-hidden="true">＋</span>';
     await loadDashboard();
-    setMessage(message, 'Usuário atualizado com sucesso.', true);
-  } catch (error) { setMessage(message, error.message); }
+    setMessage(message, wasEditing ? 'Usuário atualizado com sucesso.' : 'Usuário adicionado com sucesso.', true);
+  } catch (error) {
+    setMessage(message, error.message);
+  }
 });
 
 document.addEventListener('click', async (event) => {
@@ -434,7 +458,7 @@ document.addEventListener('click', async (event) => {
   try {
     if (editResourceBtn) {
       const resId = Number(editResourceBtn.dataset.editResource);
-      const resource = resources.find(r => r.id === resId);
+      const resource = resources.find((r) => r.id === resId);
       if (resource) {
         editingResourceId = resource.id;
         resourceForm.elements.tipo.value = resource.tipo;
@@ -447,7 +471,7 @@ document.addEventListener('click', async (event) => {
 
     if (editUserBtn) {
       const uId = Number(editUserBtn.dataset.editUser);
-      const user = users.find(u => u.id === uId);
+      const user = users.find((u) => u.id === uId);
       if (user) {
         editingUserId = user.id;
         userForm.elements.nome.value = user.nome;
@@ -460,36 +484,47 @@ document.addEventListener('click', async (event) => {
       }
     }
 
-    if (reservationButton && window.confirm('Cancelar esta reserva?')) {
-      await api(`/api/reservas/${reservationButton.dataset.cancelReservation}`, { method: 'DELETE' });
+    if (reservationButton && window.confirm('Cancelar esta reserva e liberar o horário para outro agendamento?')) {
+      const reservaId = reservationButton.dataset.cancelReservation;
+      const result = await api(`/api/reservas/${reservaId}`, { method: 'DELETE' });
+      if (Number(editingReservationId) === Number(reservaId)) {
+        setReservationEditMode();
+      }
       await loadDashboard();
-      showToast('Reserva cancelada.');
+      showToast(result.mensagem || 'Reserva cancelada e horário liberado.');
     }
+
     if (resourceButton && window.confirm('Excluir este recurso?')) {
       await api(`/api/recursos/${resourceButton.dataset.deleteResource}`, { method: 'DELETE' });
       await loadDashboard();
       showToast('Recurso excluído.');
     }
+
     if (userButton && window.confirm('Excluir este usuário e suas reservas?')) {
       await api(`/api/usuarios/${userButton.dataset.deleteUser}`, { method: 'DELETE' });
       await loadDashboard();
       showToast('Usuário excluído.');
     }
+
     const permissionButton = event.target.closest('[data-toggle-user-permission]');
     if (permissionButton) {
       const enable = permissionButton.dataset.enabled !== '1';
       await api(`/api/usuarios/${permissionButton.dataset.toggleUserPermission}/permissao`, {
-        method: 'PATCH', body: { pode_editar: enable }
+        method: 'PATCH',
+        body: { pode_editar: enable }
       });
       await loadDashboard();
       showToast(enable ? 'Permissão para editar ativada.' : 'Permissão para editar removida.');
     }
+
     const editButton = event.target.closest('[data-edit-reservation]');
     if (editButton) {
       const reservation = reservations.find((item) => item.id === Number(editButton.dataset.editReservation));
       if (reservation) setReservationEditMode(reservation);
     }
-  } catch (error) { showToast(error.message); }
+  } catch (error) {
+    showToast(error.message);
+  }
 });
 
 document.querySelector('#logout-button').addEventListener('click', async () => {
@@ -512,4 +547,4 @@ document.querySelector('#logout-button').addEventListener('click', async () => {
   } catch (error) {
     setMessage(authMessage, error.message);
   }
-})()
+})();
