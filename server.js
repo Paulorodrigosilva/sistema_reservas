@@ -295,7 +295,11 @@ app.put('/api/recursos/:id', requireAuth, requireMaster, async (req, res) => {
 app.delete('/api/recursos/:id', requireAuth, requireMaster, async (req, res) => {
   try {
     const reservations = await get('SELECT id FROM reservas WHERE recurso_id = ? LIMIT 1', [req.params.id]);
-    if (reservations) return res.status(409).json({ mensagem: 'Este recurso tem reservas; exclua as reservas antes.' });
+    if (reservations) {
+      return res.status(409).json({
+        mensagem: 'Este recurso tem reservas; cancele ou exclua as reservas antes de excluir o recurso.'
+      });
+    }
     const result = await run('DELETE FROM recursos WHERE id = ?', [req.params.id]);
     if (!result.changes) return res.status(404).json({ mensagem: 'Recurso nao encontrado.' });
     res.json({ mensagem: 'Recurso excluido.' });
@@ -330,7 +334,6 @@ app.get('/api/reservas', requireAuth, async (req, res) => {
     }
     const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
     const rows = await all(`${reservationSelect}${where} ORDER BY r.data_inicio`, params);
-    // Do not let one malformed legacy timestamp break rendering/filtering of every reservation.
     const validRows = rows.filter((reservation) => {
       const valid = isValidDateTime(reservation.inicio) && isValidDateTime(reservation.fim);
       if (!valid) console.warn('Reserva ignorada na resposta da agenda por data inválida:', reservation.id);
@@ -416,14 +419,41 @@ app.put('/api/reservas/:id', requireAuth, requireReservationEditor, async (req, 
   } catch (error) { handleError(res, error); }
 });
 
-app.delete('/api/reservas/:id', requireAuth, requireReservationEditor, async (req, res) => {
+app.delete('/api/reservas/:id', requireAuth, async (req, res) => {
   try {
-    const result = req.session.user.tipo === 'master'
-      ? await run('DELETE FROM reservas WHERE id = ?', [req.params.id])
-      : await run('DELETE FROM reservas WHERE id = ? AND usuario_id = ?', [req.params.id, req.session.user.id]);
-    if (!result.changes) return res.status(404).json({ mensagem: 'Reserva nao encontrada.' });
-    res.json({ mensagem: 'Reserva cancelada.' });
-  } catch (error) { handleError(res, error); }
+    const reservaId = Number(req.params.id);
+    if (!Number.isInteger(reservaId) || reservaId < 1) {
+      return res.status(400).json({ mensagem: 'Reserva invalida.' });
+    }
+
+    const reserva = await get(
+      'SELECT id, usuario_id, recurso_id FROM reservas WHERE id = ?',
+      [reservaId]
+    );
+    if (!reserva) {
+      return res.status(404).json({ mensagem: 'Reserva nao encontrada.' });
+    }
+
+    const isMaster = req.session.user.tipo === 'master';
+    const isOwner = Number(reserva.usuario_id) === Number(req.session.user.id);
+    if (!isMaster && !isOwner) {
+      return res.status(403).json({ mensagem: 'Voce so pode cancelar suas proprias reservas.' });
+    }
+
+    const result = await run('DELETE FROM reservas WHERE id = ?', [reservaId]);
+    if (!result.changes) {
+      return res.status(404).json({ mensagem: 'Reserva nao encontrada.' });
+    }
+
+    const recurso = await get('SELECT tipo FROM recursos WHERE id = ?', [reserva.recurso_id]);
+    if (recurso && recurso.tipo !== 'sala') {
+      await updateFollowingOdometers(reserva.recurso_id);
+    }
+
+    res.json({ mensagem: 'Reserva cancelada e horario liberado.' });
+  } catch (error) {
+    handleError(res, error);
+  }
 });
 
 app.use('/api', (req, res) => res.status(404).json({ mensagem: 'Rota da API nao encontrada.' }));
